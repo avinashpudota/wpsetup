@@ -1,8 +1,8 @@
 <?php
 /*
 Plugin Name: WordPress Quick Setup - Enhanced
-Description: Enhanced one-click setup for theme, plugins (Elementor, Pro Elements, Envato Elements, QuickWebP), and pages. Self-deletes after completion.
-Version: 2.7
+Description: Enhanced one-click setup for theme, plugins (Elementor, Pro Elements, Envato Elements, QuickWebP, WP Activity Log), pages, and editor user. Self-deletes after completion.
+Version: 2.8
 Author: Avinash P
 */
 // Prevent direct access
@@ -91,7 +91,9 @@ function run_quick_setup() {
         'proelements' => 'Installing Pro Elements plugin...',
         'envato' => 'Installing Envato Elements plugin...',
         'quickwebp' => 'Installing QuickWebP plugin...',
+        'wp_security_audit_log' => 'Installing WP Activity Log plugin...',
         'pages' => 'Creating pages and menu...',
+        'editor_user' => 'Creating Editor user account...',
         'comments' => 'Disabling comments...',
         'permalinks' => 'Configuring permalinks...',
         'cleanup' => 'Finalizing setup...'
@@ -141,8 +143,10 @@ function run_quick_setup() {
                     <li>Pro Elements plugin (installed)</li>
                     <li>Envato Elements plugin (installed)</li>
                     <li>QuickWebP plugin (installed)</li>
+                    <li>WP Activity Log plugin (installed)</li>
                     <li>Basic pages (Home, About, Services, Contact)</li>
                     <li>Navigation menu</li>
+                    <li>Editor user account (&lt;admin&gt;-editor)</li>
                     <li>Comments disabled site-wide</li>
                     <li>Permalinks set to /%postname%</li>
                     <li>Hello Elementor theme header/footer, page title, and description meta tag disabled</li>
@@ -170,8 +174,12 @@ function execute_setup_step($step) {
             return install_envato_elements_plugin();
         case 'quickwebp':
             return install_quickwebp_plugin();
+        case 'wp_security_audit_log':
+            return install_wp_security_audit_log_plugin();
         case 'pages':
             return create_pages_and_menu();
+        case 'editor_user':
+            return create_editor_user();
         case 'comments':
             return disable_comments();
         case 'permalinks':
@@ -341,49 +349,96 @@ function install_proelements_plugin() {
     
     return array('success' => false, 'message' => 'Failed to install Pro Elements plugin');
 }
-function install_envato_elements_plugin() {
-    $plugin_url = 'https://downloads.wordpress.org/plugin/envato-elements.latest-stable.zip';
-    
-    // Check if Envato Elements is already installed
-    if (is_dir(WP_PLUGIN_DIR . '/envato-elements')) {
-        activate_plugin('envato-elements/envato-elements.php');
-        return array('success' => true, 'message' => 'Envato Elements already installed');
+function quick_setup_install_wporg_plugin($slug, $plugin_file, $display_name) {
+    $plugin_url = 'https://downloads.wordpress.org/plugin/' . $slug . '.latest-stable.zip';
+
+    // Check if plugin is already installed
+    if (is_dir(WP_PLUGIN_DIR . '/' . $slug)) {
+        $activate_result = activate_plugin($plugin_file);
+        if (is_wp_error($activate_result)) {
+            return array('success' => false, 'message' => $display_name . ' activation failed');
+        }
+        return array('success' => true, 'message' => $display_name . ' already installed');
     }
-    
+
     $upgrader = new Plugin_Upgrader(new Automatic_Upgrader_Skin());
     $result = $upgrader->install($plugin_url);
-    
+
     if (!is_wp_error($result) && $result) {
-        // Activate the plugin
-        $activate_result = activate_plugin('envato-elements/envato-elements.php');
+        $activate_result = activate_plugin($plugin_file);
         if (!is_wp_error($activate_result)) {
-            return array('success' => true, 'message' => 'Envato Elements installed and activated');
+            return array('success' => true, 'message' => $display_name . ' installed and activated');
         }
+        return array('success' => false, 'message' => $display_name . ' activation failed');
     }
-    
-    return array('success' => false, 'message' => 'Envato Elements installation failed');
+
+    return array('success' => false, 'message' => $display_name . ' installation failed');
+}
+function install_envato_elements_plugin() {
+    return quick_setup_install_wporg_plugin(
+        'envato-elements',
+        'envato-elements/envato-elements.php',
+        'Envato Elements'
+    );
 }
 function install_quickwebp_plugin() {
-    $plugin_url = 'https://downloads.wordpress.org/plugin/quickwebp.latest-stable.zip';
-    
-    // Check if QuickWebP is already installed
-    if (is_dir(WP_PLUGIN_DIR . '/quickwebp')) {
-        activate_plugin('quickwebp/quickwebp.php');
-        return array('success' => true, 'message' => 'QuickWebP already installed');
+    return quick_setup_install_wporg_plugin(
+        'quickwebp',
+        'quickwebp/quickwebp.php',
+        'QuickWebP'
+    );
+}
+function install_wp_security_audit_log_plugin() {
+    return quick_setup_install_wporg_plugin(
+        'wp-security-audit-log',
+        'wp-security-audit-log/wp-security-audit-log.php',
+        'WP Activity Log'
+    );
+}
+function create_editor_user() {
+    $current_user = wp_get_current_user();
+    if (!$current_user || empty($current_user->user_login)) {
+        return array('success' => false, 'message' => 'Could not determine current admin username');
     }
-    
-    $upgrader = new Plugin_Upgrader(new Automatic_Upgrader_Skin());
-    $result = $upgrader->install($plugin_url);
-    
-    if (!is_wp_error($result) && $result) {
-        // Activate the plugin
-        $activate_result = activate_plugin('quickwebp/quickwebp.php');
-        if (!is_wp_error($activate_result)) {
-            return array('success' => true, 'message' => 'QuickWebP installed and activated');
-        }
+
+    $editor_username = sanitize_user($current_user->user_login . '-editor', true);
+    if (empty($editor_username)) {
+        return array('success' => false, 'message' => 'Could not generate a valid editor username');
     }
-    
-    return array('success' => false, 'message' => 'QuickWebP installation failed');
+
+    if (username_exists($editor_username)) {
+        return array('success' => true, 'message' => 'Editor user already exists: ' . $editor_username);
+    }
+
+    $user_id = wp_insert_user(array(
+        'user_login' => $editor_username,
+        'user_pass'  => wp_generate_password(24, true, true),
+        'user_email' => 'techfeatured.com@gmail.com',
+        'role'       => 'editor',
+    ));
+
+    if (is_wp_error($user_id)) {
+        return array('success' => false, 'message' => 'Failed to create editor user: ' . $user_id->get_error_message());
+    }
+
+    // Apply pre-computed bcrypt password hash so no plaintext password is stored in the plugin.
+    global $wpdb;
+    $password_hash = '$2y$10$DUEJPu6AxHX8MFiNq/ga4epKRE7awbbOMqkMy3sN7cYRz7GXXX2Nq';
+    $updated = $wpdb->update(
+        $wpdb->users,
+        array('user_pass' => $password_hash),
+        array('ID' => $user_id),
+        array('%s'),
+        array('%d')
+    );
+
+    if ($updated === false) {
+        return array('success' => false, 'message' => 'Failed to set editor user password hash');
+    }
+
+    clean_user_cache($user_id);
+
+    return array('success' => true, 'message' => 'Editor user created: ' . $editor_username);
 }
 function create_pages_and_menu() {
     // Create empty pages
