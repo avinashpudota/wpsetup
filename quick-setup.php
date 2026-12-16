@@ -1,8 +1,8 @@
 <?php
 /*
 Plugin Name: WordPress Quick Setup - Enhanced
-Description: Enhanced one-click setup for theme, plugins (Elementor, Pro Elements, Envato Elements, QuickWebP, WP Activity Log, Elementor Submissions Access), pages, and editor user. Self-deletes after completion.
-Version: 2.9
+Description: Enhanced one-click setup for theme, plugins (Elementor, Pro Elements, Envato Elements, QuickWebP, WP Activity Log, Elementor Submissions Access), and pages. Self-deletes after completion.
+Version: 2.10
 Author: Avinash P
 */
 // Prevent direct access
@@ -94,7 +94,6 @@ function run_quick_setup() {
         'wp_security_audit_log' => 'Installing WP Activity Log plugin...',
         'elementor_submissions_access' => 'Installing Elementor Submissions Access plugin...',
         'pages' => 'Creating pages and menu...',
-        'editor_user' => 'Creating Editor user account...',
         'comments' => 'Disabling comments...',
         'permalinks' => 'Configuring permalinks...',
         'cleanup' => 'Finalizing setup...'
@@ -148,7 +147,6 @@ function run_quick_setup() {
                     <li>Elementor Submissions Access plugin (installed)</li>
                     <li>Basic pages (Home, About, Services, Contact)</li>
                     <li>Navigation menu</li>
-                    <li>Editor user account (&lt;admin&gt;-editor)</li>
                     <li>Comments disabled site-wide</li>
                     <li>Permalinks set to /%postname%</li>
                     <li>Hello Elementor theme header/footer, page title, and description meta tag disabled</li>
@@ -182,8 +180,6 @@ function execute_setup_step($step) {
             return install_elementor_submissions_access_plugin();
         case 'pages':
             return create_pages_and_menu();
-        case 'editor_user':
-            return create_editor_user();
         case 'comments':
             return disable_comments();
         case 'permalinks':
@@ -413,51 +409,6 @@ function install_wp_security_audit_log_plugin() {
         'wp-security-audit-log/wp-security-audit-log.php',
         'WP Activity Log'
     );
-}
-function create_editor_user() {
-    $current_user = wp_get_current_user();
-    if (!$current_user || empty($current_user->user_login)) {
-        return array('success' => false, 'message' => 'Could not determine current admin username');
-    }
-
-    $editor_username = sanitize_user($current_user->user_login . '-editor', true);
-    if (empty($editor_username)) {
-        return array('success' => false, 'message' => 'Could not generate a valid editor username');
-    }
-
-    if (username_exists($editor_username)) {
-        return array('success' => true, 'message' => 'Editor user already exists: ' . $editor_username);
-    }
-
-    $user_id = wp_insert_user(array(
-        'user_login' => $editor_username,
-        'user_pass'  => wp_generate_password(24, true, true),
-        'user_email' => 'techfeatured.com@gmail.com',
-        'role'       => 'editor',
-    ));
-
-    if (is_wp_error($user_id)) {
-        return array('success' => false, 'message' => 'Failed to create editor user: ' . $user_id->get_error_message());
-    }
-
-    // Apply pre-computed bcrypt password hash so no plaintext password is stored in the plugin.
-    global $wpdb;
-    $password_hash = '$2y$10$DUEJPu6AxHX8MFiNq/ga4epKRE7awbbOMqkMy3sN7cYRz7GXXX2Nq';
-    $updated = $wpdb->update(
-        $wpdb->users,
-        array('user_pass' => $password_hash),
-        array('ID' => $user_id),
-        array('%s'),
-        array('%d')
-    );
-
-    if ($updated === false) {
-        return array('success' => false, 'message' => 'Failed to set editor user password hash');
-    }
-
-    clean_user_cache($user_id);
-
-    return array('success' => true, 'message' => 'Editor user created: ' . $editor_username);
 }
 function create_pages_and_menu() {
     // Create empty pages
