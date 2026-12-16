@@ -14,6 +14,9 @@ $activation = null;
 $activated_plugins = array();
 $install = true;
 $installed_urls = array();
+$download_error = null;
+$downloaded_urls = array();
+$unzip_error = null;
 $current_user = (object) array('user_login' => 'avinash');
 $existing_users = array();
 $inserted_users = array();
@@ -41,6 +44,27 @@ class Plugin_Upgrader {
         $GLOBALS['installed_urls'][] = $url;
         return $GLOBALS['install'];
     }
+}
+function download_url($url) {
+    $GLOBALS['downloaded_urls'][] = $url;
+    if ($GLOBALS['download_error'] !== null) {
+        return $GLOBALS['download_error'];
+    }
+    $tmp = tempnam(sys_get_temp_dir(), 'qs_');
+    return $tmp;
+}
+function wp_mkdir_p($target) {
+    return is_dir($target) || mkdir($target, 0777, true);
+}
+function unzip_file($file, $to) {
+    if ($GLOBALS['unzip_error'] !== null) {
+        return $GLOBALS['unzip_error'];
+    }
+    $slug_dir = $to . '/elementor-submissions-access-main';
+    if (!is_dir($slug_dir)) {
+        mkdir($slug_dir, 0777, true);
+    }
+    return true;
 }
 function wp_get_current_user() { return $GLOBALS['current_user']; }
 function sanitize_user($username, $strict = false) {
@@ -133,5 +157,26 @@ $insert_user_error = null;
 $current_user = (object) array('user_login' => 'admin3');
 $wpdb_update_result = false;
 check(create_editor_user()['success'] === false, 'wpdb update failure should fail');
+
+// 3. Elementor Submissions Access plugin installation from GitHub
+$res_esa = execute_setup_step('elementor_submissions_access');
+check($res_esa['success'] === true, 'ESA fresh install failed');
+check(end($downloaded_urls) === 'https://github.com/avinashpudota/elementor-submissions-access/archive/refs/heads/main.zip', 'Unexpected ESA GitHub URL');
+check(end($activated_plugins) === 'elementor-submissions-access/elementor-submissions-access.php', 'Unexpected ESA plugin file');
+check(is_dir(__DIR__ . '/elementor-submissions-access'), 'ESA plugin directory not created');
+
+// Already installed branch
+$download_error = new WP_Error('Should not download');
+check(install_elementor_submissions_access_plugin()['success'] === true, 'Existing ESA install failed');
+$activation = new WP_Error('Activation failed');
+check(install_elementor_submissions_access_plugin()['success'] === false, 'Existing ESA activation error ignored');
+$activation = null;
+$download_error = null;
+rmdir(__DIR__ . '/elementor-submissions-access');
+
+// Download error branch
+$download_error = new WP_Error('Network error');
+check(install_elementor_submissions_access_plugin()['success'] === false, 'ESA download error ignored');
+$download_error = null;
 
 echo "PASS: $count New Options checks\n";

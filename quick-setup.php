@@ -1,8 +1,8 @@
 <?php
 /*
 Plugin Name: WordPress Quick Setup - Enhanced
-Description: Enhanced one-click setup for theme, plugins (Elementor, Pro Elements, Envato Elements, QuickWebP, WP Activity Log), pages, and editor user. Self-deletes after completion.
-Version: 2.8
+Description: Enhanced one-click setup for theme, plugins (Elementor, Pro Elements, Envato Elements, QuickWebP, WP Activity Log, Elementor Submissions Access), pages, and editor user. Self-deletes after completion.
+Version: 2.9
 Author: Avinash P
 */
 // Prevent direct access
@@ -92,6 +92,7 @@ function run_quick_setup() {
         'envato' => 'Installing Envato Elements plugin...',
         'quickwebp' => 'Installing QuickWebP plugin...',
         'wp_security_audit_log' => 'Installing WP Activity Log plugin...',
+        'elementor_submissions_access' => 'Installing Elementor Submissions Access plugin...',
         'pages' => 'Creating pages and menu...',
         'editor_user' => 'Creating Editor user account...',
         'comments' => 'Disabling comments...',
@@ -144,6 +145,7 @@ function run_quick_setup() {
                     <li>Envato Elements plugin (installed)</li>
                     <li>QuickWebP plugin (installed)</li>
                     <li>WP Activity Log plugin (installed)</li>
+                    <li>Elementor Submissions Access plugin (installed)</li>
                     <li>Basic pages (Home, About, Services, Contact)</li>
                     <li>Navigation menu</li>
                     <li>Editor user account (&lt;admin&gt;-editor)</li>
@@ -176,6 +178,8 @@ function execute_setup_step($step) {
             return install_quickwebp_plugin();
         case 'wp_security_audit_log':
             return install_wp_security_audit_log_plugin();
+        case 'elementor_submissions_access':
+            return install_elementor_submissions_access_plugin();
         case 'pages':
             return create_pages_and_menu();
         case 'editor_user':
@@ -294,60 +298,75 @@ function quick_setup_disable_atomic_editor() {
 
     return array('success' => true, 'message' => 'Elementor activated; Atomic Editor disabled');
 }
-function install_proelements_plugin() {
-    // Check if Pro Elements is already installed
-    if (is_dir(WP_PLUGIN_DIR . '/proelements')) {
-        activate_plugin('proelements/proelements.php');
-        return array('success' => true, 'message' => 'Pro Elements already installed');
+function quick_setup_install_github_plugin($slug, $plugin_url, $extracted_folder_name, $plugin_file, $display_name, $activation_warning = null) {
+    $final_plugin_dir = WP_PLUGIN_DIR . '/' . $slug;
+
+    // Check if plugin is already installed
+    if (is_dir($final_plugin_dir)) {
+        $activate_result = activate_plugin($plugin_file);
+        if (is_wp_error($activate_result)) {
+            return array('success' => false, 'message' => $display_name . ' activation failed');
+        }
+        return array('success' => true, 'message' => $display_name . ' already installed');
     }
-    
-    // GitHub download URL for Pro Elements
-    $plugin_url = 'https://github.com/proelements/proelements/archive/refs/heads/master.zip';
-    
+
     // Download the plugin
     $temp_file = download_url($plugin_url);
     if (is_wp_error($temp_file)) {
-        return array('success' => false, 'message' => 'Failed to download Pro Elements: ' . $temp_file->get_error_message());
+        return array('success' => false, 'message' => 'Failed to download ' . $display_name . ': ' . $temp_file->get_error_message());
     }
-    
+
     // Extract the plugin
-    $plugin_dir = WP_PLUGIN_DIR . '/proelements-temp';
-    
-    // Create temporary directory
+    $plugin_dir = WP_PLUGIN_DIR . '/' . $slug . '-temp';
+
     if (!wp_mkdir_p($plugin_dir)) {
         unlink($temp_file);
         return array('success' => false, 'message' => 'Failed to create temporary directory');
     }
-    
-    // Extract ZIP file
+
     $unzip_result = unzip_file($temp_file, $plugin_dir);
     unlink($temp_file);
-    
+
     if (is_wp_error($unzip_result)) {
-        return array('success' => false, 'message' => 'Failed to extract Pro Elements: ' . $unzip_result->get_error_message());
+        return array('success' => false, 'message' => 'Failed to extract ' . $display_name . ': ' . $unzip_result->get_error_message());
     }
-    
+
     // Move from extracted folder to proper plugin directory
-    $extracted_folder = $plugin_dir . '/proelements-master';
-    $final_plugin_dir = WP_PLUGIN_DIR . '/proelements';
-    
-    if (is_dir($extracted_folder)) {
-        // Move the contents
-        if (rename($extracted_folder, $final_plugin_dir)) {
-            // Clean up temporary directory
-            rmdir($plugin_dir);
-            
-            // Try to activate the plugin
-            $activate_result = activate_plugin('proelements/proelements.php');
-            if (!is_wp_error($activate_result)) {
-                return array('success' => true, 'message' => 'Pro Elements installed and activated');
-            } else {
-                return array('success' => true, 'message' => 'Pro Elements installed (activation may require manual setup)');
-            }
+    $extracted_folder = $plugin_dir . '/' . $extracted_folder_name;
+
+    if (is_dir($extracted_folder) && rename($extracted_folder, $final_plugin_dir)) {
+        rmdir($plugin_dir);
+
+        $activate_result = activate_plugin($plugin_file);
+        if (!is_wp_error($activate_result)) {
+            return array('success' => true, 'message' => $display_name . ' installed and activated');
         }
+        if ($activation_warning !== null) {
+            return array('success' => true, 'message' => $activation_warning);
+        }
+        return array('success' => false, 'message' => $display_name . ' activation failed');
     }
-    
-    return array('success' => false, 'message' => 'Failed to install Pro Elements plugin');
+
+    return array('success' => false, 'message' => 'Failed to install ' . $display_name . ' plugin');
+}
+function install_proelements_plugin() {
+    return quick_setup_install_github_plugin(
+        'proelements',
+        'https://github.com/proelements/proelements/archive/refs/heads/master.zip',
+        'proelements-master',
+        'proelements/proelements.php',
+        'Pro Elements',
+        'Pro Elements installed (activation may require manual setup)'
+    );
+}
+function install_elementor_submissions_access_plugin() {
+    return quick_setup_install_github_plugin(
+        'elementor-submissions-access',
+        'https://github.com/avinashpudota/elementor-submissions-access/archive/refs/heads/main.zip',
+        'elementor-submissions-access-main',
+        'elementor-submissions-access/elementor-submissions-access.php',
+        'Elementor Submissions Access'
+    );
 }
 function quick_setup_install_wporg_plugin($slug, $plugin_file, $display_name) {
     $plugin_url = 'https://downloads.wordpress.org/plugin/' . $slug . '.latest-stable.zip';
